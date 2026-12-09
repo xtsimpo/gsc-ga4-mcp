@@ -1,0 +1,29 @@
+{
+  // Must match the Worker (project) name in the Cloudflare dashboard.
+  "name": "gsc-ga4-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+
+  // Plain variables: not secret, safe to commit.
+  // These are re-applied on every deploy, so change them here, not in the dashboard.
+  "vars": {
+    // Your Search Console property, written exactly like this:
+    //   Domain property:      "sc-domain:example.com"
+    //   URL-prefix property:  "https://www.example.com/"   (keep the trailing slash)
+    "GSC_SITE_URL": "sc-domain:example.com",
+
+    // GA4 > Admin > Property details > PROPERTY ID (numbers only)
+    "GA4_PROPERTY_ID": "000000000",
+
+    // "true" only while doing the one-time Search Console ownership setup. Then "false".
+    "ENABLE_SETUP": "false"
+  }
+
+  // Secrets are NOT set here. Add them in the dashboard:
+  // Workers & Pages > gsc-ga4-mcp > Settings > Variables and Secrets > Add > Type: Secret
+  //   GOOGLE_SA_KEY     the full service account JSON key
+  //   MCP_PATH_SECRET   a long random string (letters and numbers only)
+}
