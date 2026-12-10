@@ -201,7 +201,7 @@ function createServer(env: Env) {
         "Query Google Search Console search analytics (read-only). " +
         "Dimensions: query, page, device, date, country, searchAppearance. " +
         "Dates are YYYY-MM-DD in Pacific time. Data usually lags about 2 days. " +
-        "Note: the Generative AI (AI Overviews / AI Mode) report is not available through this API.",
+        "Set scope to generativeAi for AI Overviews / AI Mode data (no queries, no position).",
       inputSchema: z.object({
         startDate: z.string().describe("YYYY-MM-DD"),
         endDate: z.string().describe("YYYY-MM-DD"),
@@ -223,6 +223,10 @@ function createServer(env: Env) {
         searchType: z.enum(["web", "image", "video", "news", "discover"]).default("web"),
         rowLimit: z.number().int().min(1).max(25000).default(1000),
         startRow: z.number().int().min(0).default(0),
+        scope: z
+          .enum(["all", "generativeAi"])
+          .default("all")
+          .describe('"generativeAi" = only AI Overviews, AI Mode and Discover AI features. Supports page, country, device, date. No query dimension, no position.'),
       }),
     },
     async (args) => {
@@ -236,6 +240,7 @@ function createServer(env: Env) {
           startRow: args.startRow,
           dataState: "all",
         };
+        if (args.scope === "generativeAi") body.scope = "generativeAi";
         if (args.filters.length) {
           body.dimensionFilterGroups = [{ groupType: "and", filters: args.filters }];
         }
