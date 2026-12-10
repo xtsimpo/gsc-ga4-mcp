@@ -13,13 +13,13 @@ Full write-up with background: [Connect Claude to Search Console and GA4 for Fre
 
 | Tool | What it does |
 |---|---|
-| `gsc_query` | Search Console search analytics by query, page, device, date, country or search appearance, with filters |
+| `gsc_query` | Search Console search analytics by query, page, device, date, country or search appearance, with filters. Set `scope` to `generativeAi` for AI Overviews / AI Mode clicks and impressions |
 | `gsc_sites` | Lists the Search Console properties the service account can access. Handy for checking `GSC_SITE_URL` |
 | `ga4_report` | GA4 reports with any dimensions and metrics, filters and sorting |
 | `setup_get_dns_token` | One-time setup, only when `ENABLE_SETUP` is `"true"` |
 | `setup_verify_owner` | One-time setup, only when `ENABLE_SETUP` is `"true"` |
 
-**Not available:** Search Console's Generative AI report (AI Overviews / AI Mode). Google doesn't expose it in the API.
+**AI Overviews and AI Mode:** with `scope: "generativeAi"`, `gsc_query` returns clicks, impressions and CTR from Google's generative AI features (data from May 18, 2026), by page, country, device and date. Google doesn't provide queries or average position for this data.
 
 ## What you need
 
