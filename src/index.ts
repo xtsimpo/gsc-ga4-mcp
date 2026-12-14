@@ -21,6 +21,10 @@ interface Env {
   GSC_SITE_URL: string; // "sc-domain:example.com" or "https://example.com/"
   GA4_PROPERTY_ID: string; // numeric GA4 property ID, e.g. "412345678"
   ENABLE_SETUP?: string; // "true" only while doing the one-time Search Console setup
+
+  // Optional: Bing Webmaster Tools
+  BING_API_KEY?: string; // secret: Bing Webmaster Tools > Settings > API Access
+  BING_SITE_URL?: string; // var: site exactly as verified in Bing, e.g. "https://example.com/"
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +135,74 @@ async function google(
   return text ? JSON.parse(text) : {};
 }
 
+// ---------------------------------------------------------------------------
+// Bing Webmaster API (API key, read-only)
+// ---------------------------------------------------------------------------
+
+/** Bing returns dates like "/Date(1733011200000)/" or "/Date(1733011200000-0800)/". */
+function bingDate(v: unknown): string | null {
+  const m = typeof v === "string" ? v.match(/\/Date\((-?\d+)/) : null;
+  return m ? new Date(Number(m[1])).toISOString().slice(0, 10) : null;
+}
+
+async function bingGet(env: Env, method: string): Promise<any[]> {
+  if (!env.BING_API_KEY) throw new Error("Secret BING_API_KEY is not set.");
+  if (!env.BING_SITE_URL) throw new Error("Variable BING_SITE_URL is not set.");
+  const url =
+    `https://ssl.bing.com/webmaster/api.svc/json/${method}` +
+    `?siteUrl=${encodeURIComponent(env.BING_SITE_URL)}&apikey=${encodeURIComponent(env.BING_API_KEY)}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Bing API error ${res.status}: ${text.slice(0, 500)}`);
+  const data = text ? JSON.parse(text) : {};
+  const rows = Array.isArray(data.d) ? data.d : [];
+  // Drop the "__type" noise and turn Bing dates into YYYY-MM-DD.
+  return rows.map((r: any) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(r)) {
+      if (k === "__type") continue;
+      out[k] = k === "Date" ? bingDate(v) : v;
+    }
+    return out;
+  });
+}
+
+function inRange(date: unknown, start?: string, end?: string): boolean {
+  if (typeof date !== "string") return true;
+  if (start && date < start) return false;
+  if (end && date > end) return false;
+  return true;
+}
+
+/** Sum weekly rows per query or page. Positions are impression-weighted. */
+function aggregateBing(rows: any[]) {
+  const map = new Map<string, any>();
+  for (const r of rows) {
+    const key = String(r.Query ?? "");
+    const a = map.get(key) ?? { key, clicks: 0, impressions: 0, _pos: 0, weeks: 0 };
+    a.clicks += r.Clicks ?? 0;
+    a.impressions += r.Impressions ?? 0;
+    a._pos += (r.AvgImpressionPosition ?? 0) * (r.Impressions ?? 0);
+    a.weeks += 1;
+    map.set(key, a);
+  }
+  return [...map.values()]
+    .map((a) => ({
+      key: a.key,
+      clicks: a.clicks,
+      impressions: a.impressions,
+      ctr: a.impressions ? Math.round((a.clicks / a.impressions) * 10000) / 10000 : 0,
+      avgPosition: a.impressions ? Math.round((a._pos / a.impressions) * 10) / 10 : null,
+      weeks: a.weeks,
+    }))
+    .sort((x, y) => y.impressions - x.impressions);
+}
+
+const bingRangeSchema = {
+  startDate: z.string().optional().describe("YYYY-MM-DD, optional. Bing returns all history; this filters it."),
+  endDate: z.string().optional().describe("YYYY-MM-DD, optional"),
+};
+
 const asText = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
 });
@@ -192,7 +264,7 @@ const DOMAIN_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
 // ---------------------------------------------------------------------------
 
 function createServer(env: Env) {
-  const server = new McpServer({ name: "gsc-ga4-mcp", version: "1.0.0" });
+  const server = new McpServer({ name: "gsc-ga4-mcp", version: "1.1.0" });
 
   server.registerTool(
     "gsc_query",
@@ -350,6 +422,87 @@ function createServer(env: Env) {
           return row;
         });
         return asText({ property: env.GA4_PROPERTY_ID, rowCount: data.rowCount ?? rows.length, rows });
+      } catch (err) {
+        return asError(err);
+      }
+    }
+  );
+
+  // ---------- Bing Webmaster Tools ----------
+  // Note: Bing's AI Performance (citations) report is not available in the API yet.
+
+  for (const [tool, method, label] of [
+    ["bing_query_stats", "GetQueryStats", "search queries"],
+    ["bing_page_stats", "GetPageStats", "pages (URLs)"],
+  ] as const) {
+    server.registerTool(
+      tool,
+      {
+        description:
+          `Bing Webmaster Tools search performance by ${label}. Read-only. ` +
+          "Bing reports in weekly buckets (one row per week ending date). " +
+          "With aggregate=true (default) rows are summed per item over the date range, " +
+          "with impression-weighted average position. Does not include Bing AI citations.",
+        inputSchema: z.object({
+          ...bingRangeSchema,
+          aggregate: z.boolean().default(true),
+          contains: z.string().optional().describe("Only items whose text contains this (case-insensitive)"),
+          limit: z.number().int().min(1).max(5000).default(200),
+        }),
+      },
+      async (args) => {
+        try {
+          let rows = (await bingGet(env, method)).filter((r) => inRange(r.Date, args.startDate, args.endDate));
+          if (args.contains) {
+            const needle = args.contains.toLowerCase();
+            rows = rows.filter((r) => String(r.Query ?? "").toLowerCase().includes(needle));
+          }
+          if (args.aggregate) {
+            const agg = aggregateBing(rows);
+            return asText({ site: env.BING_SITE_URL, itemCount: agg.length, rows: agg.slice(0, args.limit) });
+          }
+          rows.sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
+          return asText({ site: env.BING_SITE_URL, rowCount: rows.length, rows: rows.slice(0, args.limit) });
+        } catch (err) {
+          return asError(err);
+        }
+      }
+    );
+  }
+
+  server.registerTool(
+    "bing_traffic_stats",
+    {
+      description:
+        "Bing Webmaster Tools daily clicks and impressions for the whole site (GetRankAndTrafficStats). Read-only.",
+      inputSchema: z.object({ ...bingRangeSchema }),
+    },
+    async (args) => {
+      try {
+        const rows = (await bingGet(env, "GetRankAndTrafficStats"))
+          .filter((r) => inRange(r.Date, args.startDate, args.endDate))
+          .sort((a, b) => String(a.Date).localeCompare(String(b.Date)));
+        return asText({ site: env.BING_SITE_URL, rowCount: rows.length, rows });
+      } catch (err) {
+        return asError(err);
+      }
+    }
+  );
+
+  server.registerTool(
+    "bing_crawl_stats",
+    {
+      description:
+        "Bingbot crawl statistics per day for the site (GetCrawlStats): pages crawled, crawl errors, " +
+        "pages in index, status code counts, pages blocked by robots.txt. Read-only.",
+      inputSchema: z.object({ ...bingRangeSchema }),
+    },
+    async (args) => {
+      try {
+        const rows = (await bingGet(env, "GetCrawlStats"))
+          .filter((r) => inRange(r.Date, args.startDate, args.endDate))
+          .sort((a, b) => String(a.Date).localeCompare(String(b.Date)));
+        return asText({ site: env.BING_SITE_URL, rowCount: rows.length, rows });
       } catch (err) {
         return asError(err);
       }
