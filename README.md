@@ -1,6 +1,6 @@
 # gsc-ga4-mcp
 
-A free, read-only [MCP](https://modelcontextprotocol.io) server on Cloudflare Workers that lets Claude (or any MCP client) query **Google Search Console** and **Google Analytics 4** directly.
+A free, read-only [MCP](https://modelcontextprotocol.io) server on Cloudflare Workers that lets Claude (or any MCP client) query **Google Search Console**, **Google Analytics 4** and, optionally, **Bing Webmaster Tools** directly.
 
 - **Free:** Google's Search Console and GA4 Data APIs are free, and the Worker fits in Cloudflare's free plan.
 - **Read-only:** normal tools only ever request read-only Google scopes.
@@ -16,6 +16,10 @@ Full write-up with background: [Connect Claude to Search Console and GA4 for Fre
 | `gsc_query` | Search Console search analytics by query, page, device, date, country or search appearance, with filters. Set `scope` to `generativeAi` for AI Overviews / AI Mode clicks and impressions |
 | `gsc_sites` | Lists the Search Console properties the service account can access. Handy for checking `GSC_SITE_URL` |
 | `ga4_report` | GA4 reports with any dimensions and metrics, filters and sorting |
+| `bing_query_stats` | Bing search queries: clicks, impressions, CTR, average position (optional, needs Bing key) |
+| `bing_page_stats` | The same per page (optional) |
+| `bing_traffic_stats` | Bing clicks and impressions per day for the whole site (optional) |
+| `bing_crawl_stats` | Bingbot crawl stats per day: pages crawled, errors, status codes, robots.txt blocks (optional) |
 | `setup_get_dns_token` | One-time setup, only when `ENABLE_SETUP` is `"true"` |
 | `setup_verify_owner` | One-time setup, only when `ENABLE_SETUP` is `"true"` |
 
@@ -182,6 +186,21 @@ Why this split?
 | Build fails right after import | Project name ≠ `name` in `wrangler.jsonc` | Make them identical |
 
 A **403 from Google is good news on the first test**: it proves the connector, Worker, key, token and APIs all work, and only the access grant is missing.
+
+## Optional: Bing Webmaster Tools
+
+The four `bing_*` tools use the Bing Webmaster API, which only needs an API key. No service account, no workarounds.
+
+1. Open https://www.bing.com/webmasters, then **Settings** (top right) → **API Access**.
+2. Accept the terms the first time, then click **Generate API Key**. One key per user, valid for all your verified sites.
+3. In `wrangler.jsonc`, set `BING_SITE_URL` to your site **exactly** as it appears in Bing Webmaster Tools (for example `https://example.com/` or `https://www.example.com/`).
+4. In Cloudflare: **Settings → Variables and Secrets → Add**, type **Secret**, name `BING_API_KEY`, value: the key.
+5. Push. Start a new conversation in Claude to see the new tools.
+
+Notes:
+
+- Bing returns its whole history in **weekly buckets**. The tools filter by `startDate` / `endDate` and, by default, sum the weeks per query or page.
+- **Bing's AI Performance report (Copilot citations) is not in the API yet.** For citations, export from Bing Webmaster Tools.
 
 ## Security notes
 

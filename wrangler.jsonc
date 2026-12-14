@@ -19,11 +19,16 @@
     "GA4_PROPERTY_ID": "000000000",
 
     // "true" only while doing the one-time Search Console ownership setup. Then "false".
-    "ENABLE_SETUP": "false"
+    "ENABLE_SETUP": "false",
+
+    // Optional: your site exactly as it is verified in Bing Webmaster Tools.
+    // Leave it out if you don't use the Bing tools.
+    "BING_SITE_URL": "https://example.com/"
   }
 
   // Secrets are NOT set here. Add them in the dashboard:
   // Workers & Pages > gsc-ga4-mcp > Settings > Variables and Secrets > Add > Type: Secret
   //   GOOGLE_SA_KEY     the full service account JSON key
   //   MCP_PATH_SECRET   a long random string (letters and numbers only)
+  //   BING_API_KEY      optional, Bing Webmaster Tools > Settings > API Access
 }
